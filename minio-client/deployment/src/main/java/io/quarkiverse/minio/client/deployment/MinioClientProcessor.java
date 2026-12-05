@@ -2,7 +2,6 @@ package io.quarkiverse.minio.client.deployment;
 
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Supplier;
 
 import jakarta.inject.Singleton;
 
@@ -11,20 +10,20 @@ import io.minio.MinioClient;
 import io.quarkiverse.minio.client.MetricsHttpClientCustomizer;
 import io.quarkiverse.minio.client.MinioBuildTimeConfiguration;
 import io.quarkiverse.minio.client.MinioClients;
+import io.quarkiverse.minio.client.MinioHandler;
 import io.quarkiverse.minio.client.MinioHttpClientProducer;
 import io.quarkiverse.minio.client.MinioQualifier;
-import io.quarkiverse.minio.client.MinioRecorder;
 import io.quarkiverse.minio.client.MiniosBuildTimeConfiguration;
 import io.quarkiverse.minio.client.TelemetryHttpClientCustomizer;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.arc.processor.DotNames;
+import io.quarkus.arc.runtime.BeanContainer;
+import io.quarkus.core.deployment.service.ServiceRegistrar;
 import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.Capability;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
-import io.quarkus.deployment.annotations.ExecutionTime;
-import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.metrics.MetricsCapabilityBuildItem;
 import io.quarkus.runtime.metrics.MetricsFactory;
@@ -38,10 +37,9 @@ public class MinioClientProcessor {
         return new FeatureBuildItem(FEATURE);
     }
 
-    @Record(ExecutionTime.RUNTIME_INIT)
     @BuildStep
     void produce(MiniosBuildTimeConfiguration miniosBuildTimeConfiguration,
-            MinioRecorder minioRecorder,
+            ServiceRegistrar reg,
             BuildProducer<SyntheticBeanBuildItem> syntheticBeanBuildItemBuildProducer,
             BuildProducer<AdditionalBeanBuildItem> additionalBeans,
             Optional<MetricsCapabilityBuildItem> metricsCapability,
@@ -58,17 +56,9 @@ public class MinioClientProcessor {
                 .setDefaultScope(DotNames.SINGLETON).build());
         for (Map.Entry<String, MinioBuildTimeConfiguration> entry : miniosBuildTimeConfiguration.getMinioClients().entrySet()) {
             var minioClientName = entry.getKey();
-            syntheticBeanBuildItemBuildProducer.produce(
-                    createMinioBeanBuildItem(minioClientName,
-                            MinioClient.class,
-                            // Pass runtime configuration to ensure initialization order
-                            minioRecorder.minioClientSupplier(minioClientName)));
-
-            syntheticBeanBuildItemBuildProducer.produce(
-                    createMinioBeanBuildItem(minioClientName,
-                            MinioAsyncClient.class,
-                            // Pass runtime configuration to ensure initialization order
-                            minioRecorder.minioAsyncClientSupplier(minioClientName)));
+            registerServices(reg, minioClientName);
+            syntheticBeanBuildItemBuildProducer.produce(createMinioBeanBuildItem(minioClientName, MinioClient.class));
+            syntheticBeanBuildItemBuildProducer.produce(createMinioBeanBuildItem(minioClientName, MinioAsyncClient.class));
         }
 
         additionalBeans.produce(AdditionalBeanBuildItem.unremovableOf(MinioHttpClientProducer.class));
@@ -80,13 +70,28 @@ public class MinioClientProcessor {
         }
     }
 
-    private static <T> SyntheticBeanBuildItem createMinioBeanBuildItem(String minioClientName, Class<T> clientClass,
-            Supplier<T> clientSupplier) {
+    /**
+     * Registers the runtime services creating the clients, exposed as synthetic beans via {@code serviceValue}.
+     * They run before the runtime-init synthetic beans are created, so {@link MinioHttpClientProducer} customizers
+     * must resolve such beans (e.g. {@code OpenTelemetry}) lazily. The lambdas only capture the client name.
+     */
+    private static void registerServices(ServiceRegistrar reg, String minioClientName) {
+        reg.forService(MinioClient.class, minioClientName)
+                .require(BeanContainer.class)
+                .optional()
+                .onStart((ctx, beanContainer) -> MinioHandler.minioClient(beanContainer, minioClientName));
+        reg.forService(MinioAsyncClient.class, minioClientName)
+                .require(BeanContainer.class)
+                .optional()
+                .onStart((ctx, beanContainer) -> MinioHandler.minioAsyncClient(beanContainer, minioClientName));
+    }
+
+    private static SyntheticBeanBuildItem createMinioBeanBuildItem(String minioClientName, Class<?> clientClass) {
         SyntheticBeanBuildItem.ExtendedBeanConfigurator configurator = SyntheticBeanBuildItem
                 .configure(clientClass)
                 .scope(Singleton.class)
                 .setRuntimeInit()
-                .supplier(clientSupplier);
+                .serviceValue(clientClass, minioClientName);
 
         if (MiniosBuildTimeConfiguration.isDefault(minioClientName)) {
             configurator.addQualifier(DotNames.DEFAULT);

@@ -14,6 +14,15 @@ All documentation can be found on [Quarkiverse//Docs](https://quarkiverse.github
 
 Anything unclear or missing in the documentation? Please [open an issue](https://github.com/quarkiverse/quarkus-minio/issues/new).
 
+## Compatibility
+
+| Quarkus Minio version | Quarkus version |
+|-----------------------|-----------------|
+| 3.9.x                 | 3.37.2+         |
+| 4.x                   | 4.0.1+          |
+
+4.x targets Quarkus 4 and requires JDK 21. If you are still on Quarkus 3, stay on 3.9.x.
+
 ## Contributors ✨
 
 Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/docs/en/emoji-key)):

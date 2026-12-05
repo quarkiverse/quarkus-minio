@@ -1,21 +1,20 @@
 package io.quarkiverse.minio.admin.client.deployment;
 
 import java.util.Map;
-import java.util.function.Supplier;
 
 import jakarta.inject.Singleton;
 
 import io.minio.admin.MinioAdminClient;
 import io.quarkiverse.minio.admin.runtime.MinioAdminClients;
-import io.quarkiverse.minio.admin.runtime.MinioRecorder;
+import io.quarkiverse.minio.admin.runtime.MinioHandler;
 import io.quarkiverse.minio.client.*;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
 import io.quarkus.arc.processor.DotNames;
+import io.quarkus.arc.runtime.BeanContainer;
+import io.quarkus.core.deployment.service.ServiceRegistrar;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
-import io.quarkus.deployment.annotations.ExecutionTime;
-import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 
 public class MinioAdminClientProcessor {
@@ -26,10 +25,9 @@ public class MinioAdminClientProcessor {
         return new FeatureBuildItem(FEATURE);
     }
 
-    @Record(ExecutionTime.RUNTIME_INIT)
     @BuildStep
     void produce(MiniosBuildTimeConfiguration miniosBuildTimeConfiguration,
-            MinioRecorder minioRecorder,
+            ServiceRegistrar reg,
             BuildProducer<SyntheticBeanBuildItem> syntheticBeanBuildItemBuildProducer,
             BuildProducer<AdditionalBeanBuildItem> additionalBeans) {
         if (miniosBuildTimeConfiguration.getMinioClients().isEmpty()) {
@@ -42,21 +40,28 @@ public class MinioAdminClientProcessor {
                 .setDefaultScope(DotNames.SINGLETON).build());
         for (Map.Entry<String, MinioBuildTimeConfiguration> entry : miniosBuildTimeConfiguration.getMinioClients().entrySet()) {
             var minioAdminClientName = entry.getKey();
-            syntheticBeanBuildItemBuildProducer.produce(
-                    createMinioBeanBuildItem(minioAdminClientName,
-                            // Pass runtime configuration to ensure initialization order
-                            minioRecorder.minioAdminClientSupplier(minioAdminClientName)));
-
+            registerService(reg, minioAdminClientName);
+            syntheticBeanBuildItemBuildProducer.produce(createMinioBeanBuildItem(minioAdminClientName));
         }
     }
 
-    private static SyntheticBeanBuildItem createMinioBeanBuildItem(String minioAdminClientName,
-            Supplier<MinioAdminClient> clientSupplier) {
+    /**
+     * Registers the runtime service creating the admin client, exposed as a synthetic bean via {@code serviceValue}.
+     * It runs before the runtime-init synthetic beans are created. The lambda only captures the client name.
+     */
+    private static void registerService(ServiceRegistrar reg, String minioAdminClientName) {
+        reg.forService(MinioAdminClient.class, minioAdminClientName)
+                .require(BeanContainer.class)
+                .optional()
+                .onStart((ctx, beanContainer) -> MinioHandler.minioAdminClient(beanContainer, minioAdminClientName));
+    }
+
+    private static SyntheticBeanBuildItem createMinioBeanBuildItem(String minioAdminClientName) {
         SyntheticBeanBuildItem.ExtendedBeanConfigurator configurator = SyntheticBeanBuildItem
                 .configure(MinioAdminClient.class)
                 .scope(Singleton.class)
                 .setRuntimeInit()
-                .supplier(clientSupplier);
+                .serviceValue(MinioAdminClient.class, minioAdminClientName);
 
         if (MiniosBuildTimeConfiguration.isDefault(minioAdminClientName)) {
             configurator.addQualifier(DotNames.DEFAULT);

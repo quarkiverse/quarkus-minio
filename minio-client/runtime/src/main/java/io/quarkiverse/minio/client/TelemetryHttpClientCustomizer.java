@@ -4,6 +4,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Singleton;
 
 import io.opentelemetry.api.OpenTelemetry;
@@ -19,11 +20,12 @@ import okhttp3.OkHttpClient;
 @Singleton
 public class TelemetryHttpClientCustomizer implements MinioHttpClientCustomizer {
 
-    private final OpenTelemetry openTelemetry;
+    // Resolved lazily: minio clients are created by a startup service, before the OpenTelemetry synthetic bean exists
+    private final Instance<OpenTelemetry> openTelemetry;
 
     private final MiniosBuildTimeConfiguration configuration;
 
-    public TelemetryHttpClientCustomizer(OpenTelemetry openTelemetry, MiniosBuildTimeConfiguration configuration) {
+    public TelemetryHttpClientCustomizer(Instance<OpenTelemetry> openTelemetry, MiniosBuildTimeConfiguration configuration) {
         this.openTelemetry = openTelemetry;
         this.configuration = configuration;
     }
@@ -35,7 +37,7 @@ public class TelemetryHttpClientCustomizer implements MinioHttpClientCustomizer 
 
     @Override
     public void customize(String minioClientName, OkHttpClient.Builder builder) {
-        builder.addInterceptor(new TelemetryInterceptor(openTelemetry, minioClientName))
+        builder.addInterceptor(new TelemetryInterceptor(openTelemetry::get, minioClientName))
                 // MinioAsyncClient runs calls on the OkHttp dispatcher threads, so the caller's context must be
                 // propagated to them for the client spans to be attached to the current trace.
                 .dispatcher(new Dispatcher(Context.taskWrapping(new ThreadPoolExecutor(0, Integer.MAX_VALUE,
