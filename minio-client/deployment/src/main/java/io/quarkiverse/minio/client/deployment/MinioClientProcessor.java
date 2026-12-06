@@ -78,11 +78,9 @@ public class MinioClientProcessor {
     private static void registerServices(ServiceRegistrar reg, String minioClientName) {
         reg.forService(MinioClient.class, minioClientName)
                 .require(BeanContainer.class)
-                .optional()
                 .onStart((ctx, beanContainer) -> MinioHandler.minioClient(beanContainer, minioClientName));
         reg.forService(MinioAsyncClient.class, minioClientName)
                 .require(BeanContainer.class)
-                .optional()
                 .onStart((ctx, beanContainer) -> MinioHandler.minioAsyncClient(beanContainer, minioClientName));
     }
 

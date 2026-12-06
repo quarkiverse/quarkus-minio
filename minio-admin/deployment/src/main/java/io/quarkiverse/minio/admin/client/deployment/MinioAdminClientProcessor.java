@@ -52,7 +52,6 @@ public class MinioAdminClientProcessor {
     private static void registerService(ServiceRegistrar reg, String minioAdminClientName) {
         reg.forService(MinioAdminClient.class, minioAdminClientName)
                 .require(BeanContainer.class)
-                .optional()
                 .onStart((ctx, beanContainer) -> MinioHandler.minioAdminClient(beanContainer, minioAdminClientName));
     }
 

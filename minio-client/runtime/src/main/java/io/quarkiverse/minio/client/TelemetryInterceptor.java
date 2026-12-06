@@ -50,21 +50,20 @@ public class TelemetryInterceptor implements Interceptor {
         this.minioClientName = minioClientName;
     }
 
+    /**
+     * Concurrent first requests may each build an instrumenter: they are equivalent, so the race is harmless
+     * and no locking is needed.
+     */
     private Instrumenter<Request, Response> instrumenter() {
         Instrumenter<Request, Response> result = instrumenter;
         if (result == null) {
-            synchronized (this) {
-                result = instrumenter;
-                if (result == null) {
-                    result = Instrumenter.<Request, Response> builder(openTelemetry.get(), INSTRUMENTATION_NAME,
-                            HttpSpanNameExtractor.create(MinioHttpAttributesGetter.INSTANCE))
-                            .setSpanStatusExtractor(HttpSpanStatusExtractor.create(MinioHttpAttributesGetter.INSTANCE))
-                            .addAttributesExtractor(HttpClientAttributesExtractor.create(MinioHttpAttributesGetter.INSTANCE))
-                            .addAttributesExtractor(AttributesExtractor.constant(MINIO_CLIENT_NAME, minioClientName))
-                            .buildInstrumenter(SpanKindExtractor.alwaysClient());
-                    instrumenter = result;
-                }
-            }
+            result = Instrumenter.<Request, Response> builder(openTelemetry.get(), INSTRUMENTATION_NAME,
+                    HttpSpanNameExtractor.create(MinioHttpAttributesGetter.INSTANCE))
+                    .setSpanStatusExtractor(HttpSpanStatusExtractor.create(MinioHttpAttributesGetter.INSTANCE))
+                    .addAttributesExtractor(HttpClientAttributesExtractor.create(MinioHttpAttributesGetter.INSTANCE))
+                    .addAttributesExtractor(AttributesExtractor.constant(MINIO_CLIENT_NAME, minioClientName))
+                    .buildInstrumenter(SpanKindExtractor.alwaysClient());
+            instrumenter = result;
         }
         return result;
     }
