@@ -2,6 +2,7 @@ package io.quarkiverse.minio.client;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.function.Supplier;
 
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.common.AttributeKey;
@@ -30,21 +31,48 @@ public class TelemetryInterceptor implements Interceptor {
 
     public static final AttributeKey<String> MINIO_CLIENT_NAME = AttributeKey.stringKey("minio.client.name");
 
-    private final Instrumenter<Request, Response> instrumenter;
+    private final Supplier<OpenTelemetry> openTelemetry;
+
+    private final String minioClientName;
+
+    private volatile Instrumenter<Request, Response> instrumenter;
 
     public TelemetryInterceptor(OpenTelemetry openTelemetry, String minioClientName) {
-        this.instrumenter = Instrumenter.<Request, Response> builder(openTelemetry, INSTRUMENTATION_NAME,
-                HttpSpanNameExtractor.create(MinioHttpAttributesGetter.INSTANCE))
-                .setSpanStatusExtractor(HttpSpanStatusExtractor.create(MinioHttpAttributesGetter.INSTANCE))
-                .addAttributesExtractor(HttpClientAttributesExtractor.create(MinioHttpAttributesGetter.INSTANCE))
-                .addAttributesExtractor(AttributesExtractor.constant(MINIO_CLIENT_NAME, minioClientName))
-                .buildInstrumenter(SpanKindExtractor.alwaysClient());
+        this(() -> openTelemetry, minioClientName);
+    }
+
+    /**
+     * The {@link OpenTelemetry} instance is resolved on the first request, as minio clients are created by a startup
+     * service that runs before the OpenTelemetry synthetic bean is initialized.
+     */
+    public TelemetryInterceptor(Supplier<OpenTelemetry> openTelemetry, String minioClientName) {
+        this.openTelemetry = openTelemetry;
+        this.minioClientName = minioClientName;
+    }
+
+    /**
+     * Concurrent first requests may each build an instrumenter: they are equivalent, so the race is harmless
+     * and no locking is needed.
+     */
+    private Instrumenter<Request, Response> instrumenter() {
+        Instrumenter<Request, Response> result = instrumenter;
+        if (result == null) {
+            result = Instrumenter.<Request, Response> builder(openTelemetry.get(), INSTRUMENTATION_NAME,
+                    HttpSpanNameExtractor.create(MinioHttpAttributesGetter.INSTANCE))
+                    .setSpanStatusExtractor(HttpSpanStatusExtractor.create(MinioHttpAttributesGetter.INSTANCE))
+                    .addAttributesExtractor(HttpClientAttributesExtractor.create(MinioHttpAttributesGetter.INSTANCE))
+                    .addAttributesExtractor(AttributesExtractor.constant(MINIO_CLIENT_NAME, minioClientName))
+                    .buildInstrumenter(SpanKindExtractor.alwaysClient());
+            instrumenter = result;
+        }
+        return result;
     }
 
     @Override
     public Response intercept(Chain chain) throws IOException {
         Request request = chain.request();
         Context parentContext = Context.current();
+        Instrumenter<Request, Response> instrumenter = instrumenter();
         if (!instrumenter.shouldStart(parentContext, request)) {
             return chain.proceed(request);
         }

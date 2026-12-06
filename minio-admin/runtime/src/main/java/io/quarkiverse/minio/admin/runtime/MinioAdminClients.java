@@ -34,7 +34,7 @@ public class MinioAdminClients {
     }
 
     /**
-     * Meant to be used from recorders that create synthetic beans that need access to {@code MinioAdminClient}.
+     * Meant to be used from handlers that create synthetic beans that need access to {@code MinioAdminClient}.
      * In such using {@code Arc.container.instance(MinioAdminClient.class)} is not possible because
      * {@code MinioAdminClient} is itself a synthetic bean.
      * <p>

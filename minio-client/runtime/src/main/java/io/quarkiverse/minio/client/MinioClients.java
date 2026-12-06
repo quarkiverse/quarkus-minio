@@ -37,7 +37,7 @@ public class MinioClients {
     }
 
     /**
-     * Meant to be used from recorders that create synthetic beans that need access to {@code MinioClient}.
+     * Meant to be used from handlers that create synthetic beans that need access to {@code MinioClient}.
      * In such using {@code Arc.container.instance(MinioClient.class)} is not possible because
      * {@code MinioClient} is itself a synthetic bean.
      * <p>
@@ -53,7 +53,7 @@ public class MinioClients {
     }
 
     /**
-     * Meant to be used from recorders that create synthetic beans that need access to {@code MinioAsyncClient}.
+     * Meant to be used from handlers that create synthetic beans that need access to {@code MinioAsyncClient}.
      * In such using {@code Arc.container.instance(MinioAsyncClient.class)} is not possible because
      * {@code MinioAsyncClient} is itself a synthetic bean.
      * <p>
